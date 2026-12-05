@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** In progress — PR #9
+**Status:** Implemented ([PR #9](https://github.com/michaelrigart/hulder/pull/9)). Completed; do not run it again.
 
 **Goal:** Hulder's `scripts/tests/test-release-dry-run` does one real signed build instead of
 several: scenarios c, d, d2 and i run on the fast build stub, and a guard `xcodebuild` fails any
@@ -26,8 +26,8 @@ set in the shell. It was first taken from `8c48a0cc4cbee60e30f5369ace427ff601eb8
 reworded commit message on Muninn's branch replaced; the two carry the same patch to the suite.
 
 **Precondition:** the spec starts this increment once Muninn's dry-run suite passes on its own
-branch with `SRC`. Task 1 Step 3 runs the same change on Hulder's suite, which is the evidence this
-plan relies on.
+branch with `SRC`. It holds: Muninn's PR #9 records 475 of 475 there. Task 1 Step 3 runs the same
+change on Hulder's suite.
 
 ## Global Constraints
 
@@ -131,15 +131,16 @@ plan relies on.
 **Files:**
 - Modify: `scripts/tests/test-release-dry-run`, only if Muninn changed it after `SRC`
 
-- [ ] **Step 1:** Before the pre-merge review, and again just before the pull request opens, fetch
+- [x] **Step 1:** Before the pre-merge review, and again just before the pull request opens, fetch
   Muninn's `test/launch-recovery-probe` (or `main`, once Muninn's pull request has merged) and list
   `git -C "$M" log "$SRC"..origin/test/launch-recovery-probe -- scripts/tests/test-release-dry-run`.
-- [ ] **Step 2:** Port each commit it lists as Task 1 Steps 1 and 2 port `SRC`, rerun the suite
+- [x] **Step 2:** Port each commit it lists as Task 1 Steps 1 and 2 port `SRC`, rerun the suite
   (Task 1, Step 3), and commit each with Muninn's subject. Record each one's id under Port source
   above. A hunk that does not apply is made in Hulder's terms and recorded here and in the pull
   request (spec decision 4). A commit carried after the pre-merge review needs a new one. None
   listed: nothing to do.
-  Result before the pre-merge review: none after `SRC` (Muninn's branch at `606f59f`).
+  Result before the pre-merge review and again before the pull request: none after `SRC`
+  (Muninn's branch at `606f59f`).
 
 ## Final verification (on the last commit)
 
@@ -148,6 +149,10 @@ plan relies on.
 - `/usr/bin/python3 -m unittest discover -s scripts/tests -p 'test_*.py'`: passes (unchanged code;
   a sanity run).
 - `git diff --stat main` lists only `scripts/tests/test-release-dry-run` and this plan.
+
+Result on the last commit that changed the script and the plan's tasks (`738ab0e`): the suite
+`471 of 471 cases passed`, `real 262.80` seconds; the unit tests 9 of 9; the diff as stated. The
+closing commit changes only this plan; its own run is in the pull request.
 
 ## Decisions made without you
 
