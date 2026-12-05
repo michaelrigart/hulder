@@ -21,8 +21,13 @@ https://github.com/michaelrigart/muninn/blob/test/launch-recovery-probe/docs/sup
 signed at `bde820fac287a5951ad72f35161f04742af6724e`; once Muninn's PR #9 merges, the same path on
 `main`). Hulder has no spec of its own for this change.
 
-**Port source:** `SRC` = `8c48a0cc4cbee60e30f5369ace427ff601eb8601` in Muninn. `M` = a Muninn
-checkout that holds it.
+**Port source:** Muninn commit `8c48a0cc4cbee60e30f5369ace427ff601eb8601`. The commands below
+run with `SRC=8c48a0cc4cbee60e30f5369ace427ff601eb8601` and `M=<a Muninn checkout that holds it>`
+set in the shell.
+
+**Precondition:** the spec starts this increment once Muninn's dry-run suite passes on its own
+branch with `SRC`. Task 1 Step 3 runs the same change on Hulder's suite, which is the evidence this
+plan relies on.
 
 ## Global Constraints
 
@@ -32,7 +37,7 @@ checkout that holds it.
 - The name mapping is exactly `sed -e 's/Muninn/Hulder/g' -e 's/muninn/hulder/g'`, applied to the
   patch, where it touches only context lines.
 - Nothing is adapted, fixed or improved beyond `SRC`: a defect found in the ported change goes back
-  to Muninn's line.
+  to Muninn's pull request.
 - `scripts/tests/test-release-dry-run` runs outside the agent sandbox, prefixed with
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`: scenario a signs with the keychain,
   so a failure inside the sandbox says nothing.
@@ -51,8 +56,12 @@ checkout that holds it.
 - Anchors in Hulder before the change: `export PATH="$bin:$PATH"` at line 266, `fast_build` at
   289, `new_scenario` at 306, `run_release` at 417; scenarios c at 697, d at 739, d2 at 783, i at
   1190.
-- Nothing else differs: `scripts/release` is Muninn's with the same mapping, and the four scenarios
-  assert the same things (tags, pull requests, assets, checksums, the cask).
+- Around the changed hunks nothing else differs: `scripts/release` is Muninn's with the same
+  mapping, and the four scenarios assert the same things (tags, pull requests, assets, checksums,
+  the cask). Elsewhere, scenario a's changelog-fixture assertion names Hulder's fixture
+  (`"Hulder v1: hide other apps"`), and `scripts/verify-app` and the cask template differ from
+  Muninn's beyond the names; the change touches none of them, and `--fast` scenarios stub
+  `scripts/verify-app`.
 
 ## Review Focus
 
@@ -84,16 +93,18 @@ checkout that holds it.
   `6d0b36aa2de5cb94e744066ec6f0d9ddaf9104b6`):
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/time -p scripts/tests/test-release-dry-run`
   Keep the result line and the `real` time for the PR.
+  Result: `471 of 471 cases passed`, `real 382.10` seconds.
 
 - [ ] **Step 1: Apply the port.**
-  Run: `git -C "$M" show SRC -- scripts/tests/test-release-dry-run | sed -e 's/Muninn/Hulder/g' -e 's/muninn/hulder/g' | git apply`
-  Expected: it applies with offsets only, no fuzz or rejects.
+  Run: `git -C "$M" show "$SRC" -- scripts/tests/test-release-dry-run | sed -e 's/Muninn/Hulder/g' -e 's/muninn/hulder/g' | git apply -v`
+  Expected: hunks 1 to 3 succeed at offset -9 lines, hunks 4 to 11 at offset -19 lines; no fuzz,
+  no rejects.
 
-- [ ] **Step 2: Check the port.** The added and removed lines of
-  `git diff main -- scripts/tests/test-release-dry-run` equal those of
-  `git -C "$M" show SRC -- scripts/tests/test-release-dry-run`;
-  `rg -i muninn scripts/tests/test-release-dry-run` finds nothing; `git diff --summary main` shows
-  no mode change; `bash -n scripts/tests/test-release-dry-run` exits 0.
+- [ ] **Step 2: Check the port.** Compare the changed lines:
+  `diff <(git diff main -- scripts/tests/test-release-dry-run | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ') <(git -C "$M" show "$SRC" -- scripts/tests/test-release-dry-run | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')`
+  prints nothing. `rg -i muninn scripts/tests/test-release-dry-run` finds nothing;
+  `git diff --summary main` shows no mode change; `bash -n scripts/tests/test-release-dry-run`
+  exits 0.
 
 - [ ] **Step 3: Run the suite.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/time -p scripts/tests/test-release-dry-run`
@@ -115,11 +126,14 @@ checkout that holds it.
 **Files:**
 - Modify: `scripts/tests/test-release-dry-run`, only if Muninn changed it after `SRC`
 
-- [ ] **Step 1:** Before the pre-merge review, fetch Muninn's `test/launch-recovery-probe` and list
-  `git -C "$M" log SRC..origin/test/launch-recovery-probe -- scripts/tests/test-release-dry-run`.
+- [ ] **Step 1:** Before the pre-merge review, and again just before the pull request opens, fetch
+  Muninn's `test/launch-recovery-probe` (or `main`, once Muninn's pull request has merged) and list
+  `git -C "$M" log "$SRC"..origin/test/launch-recovery-probe -- scripts/tests/test-release-dry-run`.
 - [ ] **Step 2:** Port each commit it lists as Task 1 Steps 1 and 2 port `SRC`, rerun the suite
   (Task 1, Step 3), and commit each with Muninn's subject. Record each one's id under Port source
-  above. None listed: nothing to do.
+  above. A hunk that does not apply is made in Hulder's terms and recorded here and in the pull
+  request (spec decision 4). A commit carried after the pre-merge review needs a new one. None
+  listed: nothing to do.
 
 ## Final verification (on the last commit)
 
@@ -131,4 +145,11 @@ checkout that holds it.
 
 ## Decisions made without you
 
-none yet
+1. **Who reviewed this plan.** The usual cross-model plan review was unavailable (review
+   `xr-1796512943-43ab5396`, recorded as out of usage), so an independent model review stood in,
+   cold, and approved with six minor findings. Five are folded in above (the differences outside
+   the changed hunks, runnable commands in Task 1 Steps 1 and 2, Task 2 run again before the pull
+   request opens and its path for a hunk that does not apply, the precondition, the wording of the
+   Global Constraints). The sixth, that `PR #9` is a prediction for both repositories, is checked
+   when the pull request opens. Reverse by running the cross-model review on this plan once it is
+   available.
