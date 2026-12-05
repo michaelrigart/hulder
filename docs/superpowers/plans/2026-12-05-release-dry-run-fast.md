@@ -8,9 +8,8 @@
 several: scenarios c, d, d2 and i run on the fast build stub, and a guard `xcodebuild` fails any
 `--fast` scenario that reaches a real build.
 
-**Architecture:** No new design. Muninn's commit
-`8c48a0cc4cbee60e30f5369ace427ff601eb8601` (`scripts/tests/test-release-dry-run` only) is applied
-to Hulder's suite with Muninn's names mapped to Hulder's. The two suites are the same around the
+**Architecture:** No new design. Muninn's commit `SRC` (below; `scripts/tests/test-release-dry-run`
+only) is applied to Hulder's suite with Muninn's names mapped to Hulder's. The two suites are the same around the
 stubs, `new_scenario`, `run_release` and the four scenarios, so the port is that commit's hunks.
 
 **Tech Stack:** bash (3.2-compatible), git.
@@ -21,9 +20,10 @@ https://github.com/michaelrigart/muninn/blob/test/launch-recovery-probe/docs/sup
 signed at `bde820fac287a5951ad72f35161f04742af6724e`; once Muninn's PR #9 merges, the same path on
 `main`). Hulder has no spec of its own for this change.
 
-**Port source:** Muninn commit `8c48a0cc4cbee60e30f5369ace427ff601eb8601`. The commands below
-run with `SRC=8c48a0cc4cbee60e30f5369ace427ff601eb8601` and `M=<a Muninn checkout that holds it>`
-set in the shell.
+**Port source:** Muninn commit `152f59e776ba5126df9f33731ab69705fefd1c91`. The commands below
+run with `SRC=152f59e776ba5126df9f33731ab69705fefd1c91` and `M=<a Muninn checkout that holds it>`
+set in the shell. It was first taken from `8c48a0cc4cbee60e30f5369ace427ff601eb8601`, which a
+reworded commit message on Muninn's branch replaced; the two carry the same patch to the suite.
 
 **Precondition:** the spec starts this increment once Muninn's dry-run suite passes on its own
 branch with `SRC`. Task 1 Step 3 runs the same change on Hulder's suite, which is the evidence this
@@ -89,34 +89,39 @@ plan relies on.
   `$dir`; Muninn's `SRC:scripts/tests/test-release-dry-run`.
 - Produces: `$base_path`, `$fast_guard`.
 
-- [ ] **Step 0: Baseline (before any change).** On the start point (`main` at
+- [x] **Step 0: Baseline (before any change).** On the start point (`main` at
   `6d0b36aa2de5cb94e744066ec6f0d9ddaf9104b6`):
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/time -p scripts/tests/test-release-dry-run`
   Keep the result line and the `real` time for the PR.
   Result: `471 of 471 cases passed`, `real 382.10` seconds.
 
-- [ ] **Step 1: Apply the port.**
+- [x] **Step 1: Apply the port.**
   Run: `git -C "$M" show "$SRC" -- scripts/tests/test-release-dry-run | sed -e 's/Muninn/Hulder/g' -e 's/muninn/hulder/g' | git apply -v`
   Expected: hunks 1 to 3 succeed at offset -9 lines, hunks 4 to 11 at offset -19 lines; no fuzz,
   no rejects.
+  Result: as expected; applied cleanly.
 
-- [ ] **Step 2: Check the port.** Compare the changed lines:
+- [x] **Step 2: Check the port.** Compare the changed lines:
   `diff <(git diff main -- scripts/tests/test-release-dry-run | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ') <(git -C "$M" show "$SRC" -- scripts/tests/test-release-dry-run | grep -E '^[-+]' | grep -vE '^(\+\+\+|---) ')`
   prints nothing. `rg -i muninn scripts/tests/test-release-dry-run` finds nothing;
   `git diff --summary main` shows no mode change; `bash -n scripts/tests/test-release-dry-run`
   exits 0.
+  Result: the 48 changed lines are identical to Muninn's; all checks as expected.
 
-- [ ] **Step 3: Run the suite.**
+- [x] **Step 3: Run the suite.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/time -p scripts/tests/test-release-dry-run`
   Expected: `<n> of <n> cases passed`, exit 0, `<n>` the baseline's count (the guard adds a case
   only when it fires, and no scenario's cases change). Keep the `real` time.
+  Result: `471 of 471 cases passed`, exit 0, `real 264.54` seconds.
 
-- [ ] **Step 4: Revert check.** Drop the `PATH="$fast_build:$PATH" ` prefix from scenario d's
+- [x] **Step 4: Revert check.** Drop the `PATH="$fast_build:$PATH" ` prefix from scenario d's
   first `run_release` (`publish`), run the suite as in Step 3, and see
   `FAIL publish: a --fast scenario reached a real build` and a non-zero exit. Restore the prefix
   (`git diff main` again matches Step 2).
+  Result: `FAIL publish: a --fast scenario reached a real build`, then the suite stopped at
+  scenario d's tag lookup with exit 128; restored from the commit.
 
-- [ ] **Step 5: Commit** the script: "Run four release scenarios on the fast build behind a
+- [x] **Step 5: Commit** the script: "Run four release scenarios on the fast build behind a
   real-build guard".
 
 ### Task 2: Carry later Muninn changes
@@ -134,6 +139,7 @@ plan relies on.
   above. A hunk that does not apply is made in Hulder's terms and recorded here and in the pull
   request (spec decision 4). A commit carried after the pre-merge review needs a new one. None
   listed: nothing to do.
+  Result before the pre-merge review: none after `SRC` (Muninn's branch at `606f59f`).
 
 ## Final verification (on the last commit)
 
