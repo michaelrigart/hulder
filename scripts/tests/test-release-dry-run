@@ -264,6 +264,7 @@ esac
 STUB
 chmod +x "$bin/gh"
 export PATH="$bin:$PATH"
+base_path="$PATH"
 
 nosec="$work/nosec"
 mkdir -p "$nosec"
@@ -301,9 +302,26 @@ esac
 STUB
 chmod +x "$fast_build/xcodebuild"
 
+fast_guard="$work/fast-guard"
+mkdir -p "$fast_guard"
+cat >"$fast_guard/xcodebuild" <<'STUB'
+#!/bin/sh
+case "$*" in
+  -version) echo "Xcode stub" ;;
+  *)
+    echo "xcodebuild guard: a --fast scenario reached a real build" >&2
+    touch "$STUB_DIR/real-build"
+    exit 1
+    ;;
+esac
+STUB
+chmod +x "$fast_guard/xcodebuild"
+
 # new_scenario <name> [--fast]: --fast swaps scripts/verify-app for a stub that accepts anything,
-# for scenarios that run with $fast_build instead of a real build.
+# for scenarios that run with $fast_build instead of a real build, and puts $fast_guard on PATH, so
+# a --fast scenario that reaches a real build fails the suite in run_release.
 new_scenario() {
+  if [[ "${2:-}" == "--fast" ]]; then PATH="$fast_guard:$base_path"; else PATH="$base_path"; fi
   dir="$work/$1"
   bare="$dir/origin.git"
   clone="$dir/clone"
@@ -419,6 +437,10 @@ run_release() {
   : >"$dir/pushes.log"
   status=0
   output="$(cd "$clone" && scripts/release "$@" 2>&1)" || status=$?
+  if [[ -e "$STUB_DIR/real-build" ]]; then
+    rm -f "$STUB_DIR/real-build"
+    fail "$(basename "$dir"): a --fast scenario reached a real build"
+  fi
 }
 
 refs() { git --git-dir="$bare" for-each-ref --format='%(refname) %(objectname)'; }
@@ -695,18 +717,18 @@ expect "c0: no local commit" test "$(git -C "$clone" rev-parse HEAD)" == "$head_
 expect "c0: no tag" test -z "$(git -C "$clone" tag)"
 
 echo "== c: resume safety"
-new_scenario resume
+new_scenario resume --fast
 v=20260101-0900
 on_main_with_section "$v"
 head="$(git -C "$clone" rev-parse HEAD)"
 git -C "$clone" tag "$v" HEAD~1
 git -C "$clone" push --quiet origin "refs/tags/$v"
 refs_before="$(refs)"
-run_release --version "$v"
+PATH="$fast_build:$PATH" run_release --version "$v"
 expect_refused "c1: the tag points at another commit" "$(git -C "$clone" rev-parse HEAD~1)"
 
 git -C "$clone" tag -f "$v" HEAD >/dev/null
-run_release --version "$v"
+PATH="$fast_build:$PATH" run_release --version "$v"
 expect_refused "c2: the local tag and origin's tag disagree" "$v"
 
 git -C "$clone" tag -f "$v" HEAD >/dev/null
@@ -717,7 +739,7 @@ printf 'published asset\n' >"$dir/fixture.txt"
 published="$(sha_of "$STUB_DIR/asset.zip")"
 seed_cask 20250101-0900 0000000000000000000000000000000000000000000000000000000000000000
 : >"$STUB_DIR/calls.log"
-run_release --version "$v"
+PATH="$fast_build:$PATH" run_release --version "$v"
 if [[ "$status" -ne 0 ]]; then echo "$output" >&2; fi
 expect "c3: exits 0" test "$status" -eq 0
 expect "c3: an older cask is replaced" lacks "$(tap_cask)" "20250101-0900"
@@ -732,15 +754,15 @@ expect "c3: the local build differs from the published asset" test "$(sha_of "$c
 expect "c3: the tag was not moved" test "$(git --git-dir="$bare" rev-parse "refs/tags/$v^{commit}")" == "$head"
 tap_commits="$(git --git-dir="$STUB_DIR/tap.git" rev-list --count main)"
 : >"$STUB_DIR/calls.log"
-run_release --version "$v"
+PATH="$fast_build:$PATH" run_release --version "$v"
 expect "c3: running again exits 0" test "$status" -eq 0
 expect "c3: running again leaves the tap alone" test "$(git --git-dir="$STUB_DIR/tap.git" rev-list --count main)" == "$tap_commits"
 
 echo "== d: a new release lands through its pull request, publishes, then resumes with nothing left to do"
-new_scenario publish
+new_scenario publish --fast
 git -C "$clone" checkout --quiet -B main
 git -C "$clone" push --quiet --force origin HEAD:main
-run_release
+PATH="$fast_build:$PATH" run_release
 if [[ "$status" -ne 0 ]]; then echo "$output" >&2; fi
 expect "d: exits 0" test "$status" -eq 0
 v="$(git --git-dir="$bare" tag | head -1)"
@@ -770,7 +792,7 @@ tap_commits="$(git --git-dir="$STUB_DIR/tap.git" rev-list --count main)"
 refs_before="$(refs)"
 : >"$STUB_DIR/calls.log"
 git -C "$clone" checkout --quiet --detach "$R"
-run_release --version "$v"
+PATH="$fast_build:$PATH" run_release --version "$v"
 if [[ "$status" -ne 0 ]]; then echo "$output" >&2; fi
 expect "d: resuming a finished release exits 0" test "$status" -eq 0
 expect "d: resuming creates and uploads nothing" test -z "$(gh_writes)"
@@ -781,7 +803,7 @@ expect "d: resuming leaves main level with origin's main" test "$(git -C "$clone
 expect "d: resuming leaves no release branch locally" test -z "$(git -C "$clone" branch --list 'release/*')"
 
 echo "== d2: resuming over an incomplete asset replaces it"
-new_scenario incomplete
+new_scenario incomplete --fast
 v=20260101-0900
 on_main_with_section "$v"
 git -C "$clone" tag "$v" HEAD
@@ -791,7 +813,7 @@ printf 'half an upload\n' >"$STUB_DIR/asset.zip"
 echo starter >"$STUB_DIR/asset-state"
 broken="$(sha_of "$STUB_DIR/asset.zip")"
 : >"$STUB_DIR/calls.log"
-run_release --version "$v"
+PATH="$fast_build:$PATH" run_release --version "$v"
 if [[ "$status" -ne 0 ]]; then echo "$output" >&2; fi
 calls="$(cat "$STUB_DIR/calls.log")"
 built="$clone/build/release/Hulder-$v.zip"
@@ -1188,7 +1210,7 @@ expect "h6: a merge commit titled like the release is not counted" contains "$ou
 expect "h6: it is not refused for two Release commits" lacks "$output" "2 'Release"
 
 echo "== i: resuming an older release leaves a newer cask alone"
-new_scenario oldrelease
+new_scenario oldrelease --fast
 v=20260101-0900
 on_main_with_section "$v"
 git -C "$clone" tag "$v" HEAD
@@ -1200,7 +1222,7 @@ seed_cask 20260202-1000 11111111111111111111111111111111111111111111111111111111
 cask_before="$(tap_cask)"
 tap_commits="$(git --git-dir="$STUB_DIR/tap.git" rev-list --count main)"
 later_on_origin add
-run_release --version "$v"
+PATH="$fast_build:$PATH" run_release --version "$v"
 if [[ "$status" -ne 0 ]]; then echo "$output" >&2; fi
 expect "i1: exits 0" test "$status" -eq 0
 expect "i1: a tagged release is not checked against main's section, which a later change edited" lacks "$output" "differs"
