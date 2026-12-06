@@ -156,7 +156,7 @@ sandbox with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Change 
   unchanged, with the `orderTask == nil` guard, all three generation comparisons, and
   `OrderController(store: store, clock: clock)`. Doc comments:
   - `scanned`: `/// One pass: the inventory memory, the inventory, Hulder's own item as the divider, the sightings.`
-  - `reorderingChanged`: `/// Tells \`LayoutActions\`, asks for a scan when that ended a wait, then opens the order store when`
+  - `reorderingChanged`: ``/// Tells `LayoutActions`, asks for a scan when that ended a wait, then opens the order store when``
     `/// reordering is available and closes it otherwise.`
   - `stop`: `/// Closes the order store; a store or an order that arrives later is ignored.`
 
@@ -360,11 +360,10 @@ window, and see the order and Hulder's icon as the divider.
 
 ## Decisions made without you
 
-1. **Who reviewed this plan.** The usual cross-model plan review was unavailable (review
-   `xr-1796580251-b14c411e`, recorded as out of usage), so an independent model review stood in,
-   cold. Round 1 found seven problems, all folded in above: test 7 now waits before asserting
+1. **Who reviewed this plan.** The usual review was unavailable, so an independent one stood in,
+   cold, over two rounds. Round 1 found seven problems, all folded in above: test 7 now waits before asserting
    no second store, and the `orderTask == nil` guard has its own revert check; the CI-shaped run
    needs no commit; the tasks run one at a time; each task names its own constraints and spec
    decisions 2 and 3; the fake platform's hold ignores cancellation and takes its answer when called;
-   the push-to-`main` shape runs too; three wording fixes. Reverse by running the cross-model review
-   on this plan once it is available.
+   the push-to-`main` shape runs too; three wording fixes. Round 2 approved. Reverse by running the usual
+   review on this plan once it is available.
