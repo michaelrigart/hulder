@@ -19,7 +19,10 @@ argument.
 **Spec:** `docs/superpowers/specs/2026-12-06-hulder-test-audit-top-actions-design.md` (signed at
 `11a0744`). One increment; this plan covers all of it.
 
-**Batches:** Tasks 1 and 4 together (disjoint files and suites); then Tasks 2 and 3 together.
+**Batches:** none; the tasks run one at a time, in order. They share one checkout: the release
+suite's scenario a builds from a snapshot of the working tree, and Task 3's revert checks edit files
+that Task 2's build reads, so no two tasks run at once. Implementers report each "Report" result;
+the controller writes it into this plan.
 Task reviews: Task 1 (later tasks call `LayoutFeed` and `FakePlatform`) and Task 4 (the suite that
 guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
 
@@ -68,6 +71,10 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
 
 **Depends on:** none
 
+**Constraints:** `HulderCore` imports only Foundation and Observation. No sleeps: wait with
+`waitUntil`; "does not happen" is `#expect(!(await waitUntil { … }))`. Run `swift test` outside the
+sandbox with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Change only the files below.
+
 **Files:**
 - Create: `Packages/HulderCore/Sources/HulderCore/Engine/LayoutFeed.swift`
 - Create: `Packages/HulderCore/Tests/HulderCoreTests/Support/FakePlatform.swift`
@@ -87,7 +94,9 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
   - Test support `final class FakePlatform: MenuBarPlatform` (Sendable through a `Mutex`):
     `init(stores: [(any OrderStore)?] = [])` (the answers of successive `orderStore()` calls; past
     the end, nil), `func holdNextOrderStore()`, `func releaseOrderStore()`,
-    `var orderStoreIsHeld: Bool`, `var orderStoreCalls: Int`, `var scanRequests: Int`;
+    `var orderStoreIsHeld: Bool`, `var orderStoreCalls: Int`, `var scanRequests: Int`. Each call
+    takes its answer from `stores` when it is made, not when it is released, and a held call
+    ignores cancellation: it returns its own answer only on `releaseOrderStore()`;
     `ownAppID` is `AppID("com.michaelrigart.hulder")`; `ownItemKey(in:)` returns the key of the
     snapshot's first item owned by `ownAppID`; `orderAccess` is nil; `concealment` is a
     `FakeConcealmentBackend()`; every stream finishes at once; `useAccessibility` does nothing.
@@ -100,7 +109,7 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
   `LayoutActionsTests.Harness` makes it, removed in `deinit`), `MenuBarModel()`,
   `LayoutActions(state:menuBar:order: nil)`, `ManualClock()`, a `FakeOrderStore` with
   `order0 = BarOrder(keys: [D, x1], pinned: [])`, a `FakePlatform`, and the `LayoutFeed` over them.
-  Hulder's item is `MenuBarItem(key: "D", owner: .app(AppID("com.michaelrigart.hulder"), name: "Hulder"))`;
+  Hulder's item is `MenuBarItem(key: ItemKey(raw: "D"), owner: .app(AppID("com.michaelrigart.hulder"), name: "Hulder"))`;
   app x is `com.example.x` with item `x1`. `order1 = BarOrder(keys: [x1, D], pinned: [])`.
   1. `aPassSetsTheInventoryAndTheDividerAndRecordsANewApp`: `reorderingChanged(.unavailable("none"))`,
      then `scanned` a pass drawing Hulder's item at 10 and `x1` at 50, `orderEntriesAvailable: true`.
@@ -128,7 +137,8 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
      `!(await waitUntil { feed.reorderingChanged(.available); return platform.orderStoreCalls > 2 })`
      and `scanRequests == 2`.
   7. `aSecondAvailabilityOpensNoSecondStore`: `stores: [store]`; `reorderingChanged(.available)`; wait
-     until `menuBar.order == order0`; `reorderingChanged(.available)`; expect `orderStoreCalls == 1`.
+     until `menuBar.order == order0`; `reorderingChanged(.available)`; expect
+     `!(await waitUntil { platform.orderStoreCalls > 1 })`.
 
   Add a stub `LayoutFeed` with the Produces signatures and empty bodies so the tests compile.
 
@@ -141,10 +151,14 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
   generation counter. `scanned` is `AppComposition.scanned` (`Hulder/AppComposition.swift:186-194`)
   with `stateModel` → `state` and `layoutActions` → `actions`. `reorderingChanged` is
   `if actions.reorderingChanged(availability) { platform.requestScan() }`, then
-  `availability == .available ? startIfNeeded() : stop()`. The private `startIfNeeded` and `stop`
-  are `startOrderIfNeeded` and `stopOrder` (`AppComposition.swift:276-305`) moved unchanged, with
-  all three generation comparisons, and `OrderController(store: store, clock: clock)`. Doc comments
-  as the spec's Design section gives them.
+  `availability == .available ? startIfNeeded() : stop()`. The private `startIfNeeded` and the
+  public `stop` are `startOrderIfNeeded` and `stopOrder` (`AppComposition.swift:276-305`) moved
+  unchanged, with the `orderTask == nil` guard, all three generation comparisons, and
+  `OrderController(store: store, clock: clock)`. Doc comments:
+  - `scanned`: `/// One pass: the inventory memory, the inventory, Hulder's own item as the divider, the sightings.`
+  - `reorderingChanged`: `/// Tells \`LayoutActions\`, asks for a scan when that ended a wait, then opens the order store when`
+    `/// reordering is available and closes it otherwise.`
+  - `stop`: `/// Closes the order store; a store or an order that arrives later is ignored.`
 
 - [ ] **Step 4: Run them and see them pass.**
   Run: the command in Step 2. Expected: 7 of 7 pass.
@@ -154,8 +168,9 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
   - `menuBar.divider = platform.ownItemKey(in: snapshot)` → test 1;
   - the generation comparison in the `guard` after `orderStore()` → test 4;
   - the `if generation == …` around the failure branch's body (keep the body) → test 6;
-  - the generation `guard` in the `changes()` loop → test 5.
-  Record each result in this plan.
+  - the generation `guard` in the `changes()` loop → test 5;
+  - the `guard orderTask == nil` at the top of `startIfNeeded` → test 7.
+  Report each result.
 
 - [ ] **Step 6: Run the package's suite.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path Packages/HulderCore`
@@ -166,6 +181,10 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
 ### Task 2: `AppComposition` forwards to `LayoutFeed`
 
 **Depends on:** Task 1 (it calls `LayoutFeed`)
+
+**Constraints:** Run `xcodegen` and `xcodebuild` outside the sandbox, `xcodebuild` with
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` and `-derivedDataPath build/dd.noindex`.
+Change only `Hulder/AppComposition.swift`.
 
 **Files:**
 - Modify: `Hulder/AppComposition.swift`
@@ -185,13 +204,17 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Hulder.xcodeproj -scheme Hulder -configuration Debug -derivedDataPath build/dd.noindex -quiet build`
   — expected: exit 0, no warnings from `AppComposition.swift`.
   Read `applyRehide`, `PermissionGate.update`, the onboarding branch and `pushToDriver`: none reads
-  the order controller or `menuBar.order` (Review Focus 1). Record the result here.
+  the order controller or `menuBar.order` (Review Focus 1). Report the result.
 
 - [ ] **Step 3: Commit:** "Forward scans and reordering changes to LayoutFeed".
 
 ### Task 3: Test cleanups in HulderCore and HulderPlatform27
 
 **Depends on:** Task 1 (its tests use `LayoutFeed` and `FakePlatform`)
+
+**Constraints:** Run `swift test` outside the sandbox with
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. `project.yml` and `HulderCore.swift`
+are edited only for the revert checks and end exactly as they started (`git diff --quiet -- project.yml Packages/HulderCore/Sources`).
 
 **Files:**
 - Modify: `Packages/HulderCore/Tests/HulderCoreTests/LayoutActionsTests.swift`
@@ -229,7 +252,7 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
   Revert check: change `HulderCore.bundleID` to `com.michaelrigart.hulderx`, run the Core suite,
   see `bundleIdentifierMatchesTheProject` fail, restore it. Then edit `project.yml`'s
   `PRODUCT_BUNDLE_IDENTIFIER` line the same way, run, see it fail, and restore it with
-  `git checkout project.yml`. Record both here.
+  `git checkout project.yml`. Report both.
 
 - [ ] **Step 5: Commit:** "Drive the hidden-new-app tests through LayoutFeed and test against the
   real texts and bundle identifier".
@@ -237,6 +260,16 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
 ### Task 4: The release suite in CI
 
 **Depends on:** none
+
+**Constraints:**
+- Bash 3.2-compatible: no `mapfile`, associative arrays, `${x,,}` or `|&`.
+- `scripts/release` is never run and never changed; no key or certificate is committed.
+- The suite runs outside the sandbox, prefixed with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`.
+- If a runner's or this Mac's tools answer differently (`openssl` output, `mise` trust), adapt the
+  suite, never `scripts/release` (spec decision 3). If only `scripts/release` could fix it, stop and
+  report: the controller leaves the CI step out and reports done-when 4 unmet.
+- If the suite fails only because the checkout is shallow, report it: the controller sets
+  `fetch-depth: 0` in `ci.yml` (spec decision 2).
 
 **Files:**
 - Modify: `scripts/tests/test-release-dry-run`
@@ -247,9 +280,10 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
 - Consumes: `new_scenario`, `run_release`, `$base_path`, `$fast_guard`, `$nosec`, `$work`, `$team`.
 - Produces: `scripts/tests/test-release-dry-run [--skip-signed-build]`.
 
-- [ ] **Step 0: Baseline.**
+- [x] **Step 0: Baseline.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer /usr/bin/time -p scripts/tests/test-release-dry-run`
-  Record the result line and the `real` time.
+  Result, on `4ea94ce` (the code as on `main`): `471 of 471 cases passed`, `real 231.53` seconds;
+  scenario a holds 22 of the cases.
 
 - [ ] **Step 1: The argument and the identity.** The suite accepts no argument or exactly
   `--skip-signed-build` (anything else: `usage: $0 [--skip-signed-build]`, exit 2). The
@@ -278,22 +312,27 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
 
 - [ ] **Step 5: Run the suite here.**
   Run: `bash -n scripts/tests/test-release-dry-run`, then Step 0's command.
-  Expected: `<n> of <n> cases passed`, `<n>` the baseline's. Then with `--skip-signed-build`:
-  `<m> of <m> cases passed`, `<m>` the baseline's minus scenario a's cases. A scenario the guard
-  stops (none expected) moves to `--fast` with `$fast_build` if its assertions hold with the stub,
-  as the four scenarios of the earlier port did; record each here.
+  Expected: `471 of 471 cases passed`. Then with `--skip-signed-build`: `449 of 449 cases passed`
+  (the baseline less scenario a's 22). A scenario the guard stops (none expected) moves to `--fast`
+  with `$fast_build` if its assertions hold with the stub, as the four scenarios of the earlier
+  port did; report each.
 
-- [ ] **Step 6: Run it from a checkout shaped as CI's.** Commit Steps 1-4 first (Step 8's message),
-  then:
+- [ ] **Step 6: Run it from a checkout shaped as CI's.** No commit is needed: the suite copies the
+  root's working tree into each scenario. Make the clone from the branch tip and put the working
+  copy's suite in it:
   `git clone --quiet --depth 1 --branch test/audit-top-actions file://<checkout> <scratch>/ci-shape`,
   `git -C <scratch>/ci-shape checkout --quiet --detach`,
-  `git -C <scratch>/ci-shape branch -D test/audit-top-actions`, then
-  `GIT_CONFIG_GLOBAL=/dev/null DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer <scratch>/ci-shape/scripts/tests/test-release-dry-run --skip-signed-build`.
-  Expected: Step 5's `<m> of <m>`. A failure from the shallow history alone is spec decision 2
-  (`fetch-depth: 0`); from the tools, decision 3. Record the result here.
-  Revert check for Step 4: comment out its `if` block in the scratch copy, rerun, see scenarios
-  fail for want of `main`; delete the scratch clone afterwards with `rm -rf` on its literal path
-  (the run's cleanup, at the end).
+  `git -C <scratch>/ci-shape branch -D test/audit-top-actions`,
+  `cp <checkout>/scripts/tests/test-release-dry-run <scratch>/ci-shape/scripts/tests/test-release-dry-run`, then
+  `GIT_CONFIG_GLOBAL=/dev/null DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer <scratch>/ci-shape/scripts/tests/test-release-dry-run --skip-signed-build`
+  (a pull request's checkout: detached, shallow, no local `main`, no global git identity).
+  Then `git -C <scratch>/ci-shape switch --quiet -c main` and the same run again (a push to
+  `main`: shallow, with a local `main`).
+  Expected: `449 of 449 cases passed` both times. Report both results.
+  Revert check for Step 4: comment out its `if` block in the scratch copy, run the detached shape
+  again (after `git -C <scratch>/ci-shape checkout --quiet --detach` and `branch -D main`), and see
+  `FAIL b3: main ahead of origin/main: says why`. Leave the scratch clone for the controller to
+  delete at the end of the run.
 
 - [ ] **Step 7: CI and AGENTS.md.** In `ci.yml`, after `Test the changelog tool`:
   `- name: Test the release script` / `run: scripts/tests/test-release-dry-run --skip-signed-build`.
@@ -301,15 +340,15 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
   and says the flag skips the one scenario that builds and signs with the certificate, as CI does.
   Run: `mise exec -- actionlint .github/workflows/ci.yml` — expected: no output.
 
-- [ ] **Step 8: Commit** the suite: "Run the release dry-run suite without the signing certificate";
-  then CI and AGENTS.md: "Run the release dry-run suite in CI".
+- [ ] **Step 8: Commit,** naming Task 4's files only: the suite, "Run the release dry-run suite
+  without the signing certificate"; then CI and AGENTS.md, "Run the release dry-run suite in CI".
 
 ## Final verification (on the last commit)
 
 - `DEVELOPER_DIR=… swift test --package-path Packages/HulderCore` and `--package-path Packages/HulderPlatform27`: all pass.
 - `/usr/bin/python3 -m unittest discover -s scripts/tests -p 'test_*.py'`: all pass.
-- `DEVELOPER_DIR=… /usr/bin/time -p scripts/tests/test-release-dry-run`: `<n> of <n> cases passed`.
-- Task 4 Step 6's CI-shaped run on the last commit: `<m> of <m> cases passed`.
+- `DEVELOPER_DIR=… /usr/bin/time -p scripts/tests/test-release-dry-run`: `471 of 471 cases passed`.
+- Task 4 Step 6's two CI-shaped runs, cloned from the last commit: `449 of 449 cases passed` each.
 - The Debug build of Task 2 Step 2: exit 0.
 - `git diff --stat main...HEAD` lists only Global Constraints' paths;
   `git diff --quiet main...HEAD -- scripts/release project.yml` exits 0.
@@ -318,3 +357,14 @@ guards the push and merge tooling). Tasks 2 and 3 get the controller's check.
 Running the app itself means replacing the installed `/Applications/Hulder.app`, so it is a
 check by hand for the maintainer, in the final report and the pull request: install the Debug build, open the layout
 window, and see the order and Hulder's icon as the divider.
+
+## Decisions made without you
+
+1. **Who reviewed this plan.** The usual cross-model plan review was unavailable (review
+   `xr-1796580251-b14c411e`, recorded as out of usage), so an independent model review stood in,
+   cold. Round 1 found seven problems, all folded in above: test 7 now waits before asserting
+   no second store, and the `orderTask == nil` guard has its own revert check; the CI-shaped run
+   needs no commit; the tasks run one at a time; each task names its own constraints and spec
+   decisions 2 and 3; the fake platform's hold ignores cancellation and takes its answer when called;
+   the push-to-`main` shape runs too; three wording fixes. Reverse by running the cross-model review
+   on this plan once it is available.
