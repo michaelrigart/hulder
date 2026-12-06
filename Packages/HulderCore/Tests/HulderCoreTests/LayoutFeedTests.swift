@@ -20,6 +20,7 @@ struct LayoutFeedTests {
         let menuBar = MenuBarModel()
         let store: FakeOrderStore
         let platform: FakePlatform
+        let actions: LayoutActions
         let feed: LayoutFeed
 
         init(order: BarOrder, stores: (FakeOrderStore) -> [(any OrderStore)?]) {
@@ -28,9 +29,9 @@ struct LayoutFeedTests {
             state = StateModel(store: StateStore(fileURL: directory.appendingPathComponent("state.json")))
             store = FakeOrderStore(order: order, drawn: Set(order.keys))
             platform = FakePlatform(stores: stores(store))
+            actions = LayoutActions(state: state, menuBar: menuBar, order: nil)
             feed = LayoutFeed(
-                platform: platform, state: state, menuBar: menuBar,
-                actions: LayoutActions(state: state, menuBar: menuBar, order: nil), clock: ManualClock())
+                platform: platform, state: state, menuBar: menuBar, actions: actions, clock: ManualClock())
         }
 
         deinit {
@@ -71,13 +72,15 @@ struct LayoutFeedTests {
     }
 
     @Test func aStoreThatCannotBeOpenedIsMarkedUnobtainable() async {
-        let h = harness { _ in [nil] }
+        let h = harness { [nil, $0] }
 
         h.feed.reorderingChanged(.available)
         #expect(await waitUntil { h.platform.scanRequests == 1 })
 
         #expect(h.menuBar.order == nil)
         #expect(h.platform.orderStoreCalls == 1)
+        h.feed.reorderingChanged(.available)
+        #expect(await waitUntil { h.menuBar.order == order0 })
     }
 
     @Test func aStoreArrivingAfterReorderingWasLostIsDropped() async {
@@ -104,6 +107,7 @@ struct LayoutFeedTests {
 
         #expect(h.menuBar.order == nil)
         #expect(!(await waitUntil { h.menuBar.order != nil }))
+        #expect(await h.actions.tidy() == .unavailable(LayoutActions.noReorderingText))
     }
 
     @Test func aLateFailedOpeningLeavesANewerOneAlone() async {
@@ -118,6 +122,7 @@ struct LayoutFeedTests {
 
         h.platform.releaseOrderStore()
 
+        // Catches a late failure clearing a newer opening's task: the call in the predicate would open a second store.
         #expect(
             !(await waitUntil {
                 h.feed.reorderingChanged(.available)
