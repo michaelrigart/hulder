@@ -43,6 +43,7 @@ actor FakeOrderStore: OrderStore {
     private struct Live {
         var order: BarOrder
         var changeSubscribers: [AsyncStream<BarOrder>.Continuation] = []
+        var subscriptions = 0
 
         mutating func emitChanges(_ order: BarOrder) {
             self.order = order
@@ -103,6 +104,14 @@ actor FakeOrderStore: OrderStore {
     func emitChanges(_ order: BarOrder) {
         live.withLock { $0.emitChanges(order) }
     }
+
+    /// `emitChanges`, callable from the main actor without `await`.
+    nonisolated func emitSynchronously(_ order: BarOrder) {
+        live.withLock { $0.emitChanges(order) }
+    }
+
+    /// How many `changes()` streams were made.
+    nonisolated var changeSubscriptions: Int { live.withLock { $0.subscriptions } }
 
     func read() async throws -> BarOrder {
         log.append(.read)
@@ -168,6 +177,7 @@ actor FakeOrderStore: OrderStore {
         live.withLock { live in
             continuation.yield(live.order)
             live.changeSubscribers.append(continuation)
+            live.subscriptions += 1
         }
         return stream
     }

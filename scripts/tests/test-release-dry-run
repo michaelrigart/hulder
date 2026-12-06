@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# -ne 0 ]]; then
-  echo "usage: $0" >&2
-  exit 2
-fi
+skip_signed_build=0
+case "$#:${1:-}" in
+  0:) ;;
+  1:--skip-signed-build) skip_signed_build=1 ;;
+  *)
+    echo "usage: $0 [--skip-signed-build]" >&2
+    exit 2
+    ;;
+esac
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 team=CX4MWR5579
 repo=michaelrigart/hulder
 
-export GIT_CONFIG_COUNT=2
+export GIT_CONFIG_COUNT=4
 export GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
 export GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false
+export GIT_CONFIG_KEY_2=user.name GIT_CONFIG_VALUE_2="Release Test"
+export GIT_CONFIG_KEY_3=user.email GIT_CONFIG_VALUE_3=release-test@example.invalid
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/hulder-release-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
@@ -271,6 +278,38 @@ mkdir -p "$nosec"
 printf '#!/bin/sh\nexit 0\n' >"$nosec/security"
 chmod +x "$nosec/security"
 
+# A throwaway identity for team $team behind a security stub, so every scenario but a passes
+# has_team_identity without the signing certificate.
+identity="$work/identity"
+mkdir -p "$identity"
+identity_abort() {
+  cat "$identity/req.err" >&2
+  echo "ABORT: could not make the throwaway signing identity" >&2
+  exit 1
+}
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+  -keyout "$identity/key.pem" -out "$identity/cert.pem" \
+  -subj "/CN=Apple Development: Release Test/OU=$team" 2>"$identity/req.err" || identity_abort
+identity_sha="$(openssl x509 -noout -fingerprint -sha1 -in "$identity/cert.pem" 2>>"$identity/req.err" | sed 's/.*=//; s/://g' | tr 'a-f' 'A-F')" || identity_abort
+[[ -n "$identity_sha" ]] || identity_abort
+cat >"$identity/security" <<STUB
+#!/bin/sh
+case "\$*" in
+  "find-identity -v -p codesigning")
+    echo '  1) $identity_sha "Apple Development: Release Test"'
+    echo '     1 valid identities found'
+    ;;
+  "find-certificate -a -c Apple Development -p")
+    cat "$identity/cert.pem"
+    ;;
+  *)
+    echo "security stub: unexpected call: \$*" >&2
+    exit 99
+    ;;
+esac
+STUB
+chmod +x "$identity/security"
+
 failing_xcodebuild="$work/failing-xcodebuild"
 mkdir -p "$failing_xcodebuild"
 printf '#!/bin/sh\necho "xcodebuild stub: broken" >&2\nexit 1\n' >"$failing_xcodebuild/xcodebuild"
@@ -309,7 +348,7 @@ cat >"$fast_guard/xcodebuild" <<'STUB'
 case "$*" in
   -version) echo "Xcode stub" ;;
   *)
-    echo "xcodebuild guard: a --fast scenario reached a real build" >&2
+    echo "xcodebuild guard: this scenario reached a real build" >&2
     touch "$STUB_DIR/real-build"
     exit 1
     ;;
@@ -317,11 +356,12 @@ esac
 STUB
 chmod +x "$fast_guard/xcodebuild"
 
-# new_scenario <name> [--fast]: --fast swaps scripts/verify-app for a stub that accepts anything,
-# for scenarios that run with $fast_build instead of a real build, and puts $fast_guard on PATH, so
-# a --fast scenario that reaches a real build fails the suite in run_release.
+# new_scenario <name> [--fast | --signed]: only --signed (scenario a) keeps the real keychain and a
+# real build. Every other scenario puts $fast_guard and the throwaway identity on PATH, so one that
+# reaches a real build fails the suite in run_release. --fast also swaps scripts/verify-app for a stub
+# that accepts anything, for scenarios that run with $fast_build instead of a real build.
 new_scenario() {
-  if [[ "${2:-}" == "--fast" ]]; then PATH="$fast_guard:$base_path"; else PATH="$base_path"; fi
+  if [[ "${2:-}" == "--signed" ]]; then PATH="$base_path"; else PATH="$fast_guard:$identity:$base_path"; fi
   dir="$work/$1"
   bare="$dir/origin.git"
   clone="$dir/clone"
@@ -336,6 +376,10 @@ new_scenario() {
   git --git-dir="$bare" for-each-ref --format='%(refname)' refs/tags 'refs/heads/release/*' |
     while IFS= read -r ref; do git --git-dir="$bare" update-ref -d "$ref"; done
   git --git-dir="$bare" rev-parse -q --verify HEAD >/dev/null || git --git-dir="$bare" symbolic-ref HEAD refs/heads/main
+  if ! git -C "$root" rev-parse -q --verify refs/heads/main >/dev/null; then
+    git --git-dir="$bare" update-ref refs/heads/main "$(git -C "$root" rev-parse HEAD)"
+    git --git-dir="$bare" symbolic-ref HEAD refs/heads/main
+  fi
   git --git-dir="$bare" config core.hooksPath "$bare/hooks"
   mkdir -p "$bare/hooks"
   accept_pushes
@@ -439,7 +483,7 @@ run_release() {
   output="$(cd "$clone" && scripts/release "$@" 2>&1)" || status=$?
   if [[ -e "$STUB_DIR/real-build" ]]; then
     rm -f "$STUB_DIR/real-build"
-    fail "$(basename "$dir"): a --fast scenario reached a real build"
+    fail "$(basename "$dir"): reached a real build"
   fi
 }
 
@@ -523,61 +567,65 @@ expect_landed() {
   expect "$name: never pushes main" lacks "$(cat "$dir/pushes.log")" "refs/heads/main"
 }
 
-echo "== a: --dry-run builds, verifies and packages, and writes nothing else"
-new_scenario dry
-git -C "$clone" checkout --quiet -b rehearsal
-tags_before="$(git -C "$clone" tag)"
-log_before="$(git -C "$clone" log --all --format=%H)"
-refs_before="$(refs)"
-changelog_before="$(sha_of "$clone/CHANGELOG.md")"
+if (( skip_signed_build )); then
+  echo "== a: skipped (--skip-signed-build)"
+else
+  echo "== a: --dry-run builds, verifies and packages, and writes nothing else"
+  new_scenario dry --signed
+  git -C "$clone" checkout --quiet -b rehearsal
+  tags_before="$(git -C "$clone" tag)"
+  log_before="$(git -C "$clone" log --all --format=%H)"
+  refs_before="$(refs)"
+  changelog_before="$(sha_of "$clone/CHANGELOG.md")"
 
-run_release --dry-run
-expect "a: exits 0 from a branch other than main" test "$status" -eq 0
-if [[ "$status" -ne 0 ]]; then echo "$output" >&2; fi
+  run_release --dry-run
+  expect "a: exits 0 from a branch other than main" test "$status" -eq 0
+  if [[ "$status" -ne 0 ]]; then echo "$output" >&2; fi
 
-version="$(sed -n 's/^Version: //p' <<<"$output" | head -1)"
-expect "a: prints a YYYYMMDD-HHMM version" test -n "$version" -a "${#version}" -eq 13
-built_apps="$(find "$clone/build" -type d -name Hulder.app -prune 2>/dev/null || true)"
-expect "a: builds Hulder.app only inside a .noindex folder" all_inside_noindex "$built_apps"
-expect "a: a build outside a .noindex folder fails" rejects all_inside_noindex "$clone/build/Build/Products/Release/Hulder.app"
-zip="$clone/build/release/Hulder-$version.zip"
-expect "a: writes Hulder-<version>.zip" test -f "$zip"
-zip_entries="$(zipinfo -1 "$zip")"
-expect "a: the zip holds no ._ AppleDouble entries" test -z "$(grep -E '(^|/)\._' <<<"$zip_entries" || true)"
+  version="$(sed -n 's/^Version: //p' <<<"$output" | head -1)"
+  expect "a: prints a YYYYMMDD-HHMM version" test -n "$version" -a "${#version}" -eq 13
+  built_apps="$(find "$clone/build" -type d -name Hulder.app -prune 2>/dev/null || true)"
+  expect "a: builds Hulder.app only inside a .noindex folder" all_inside_noindex "$built_apps"
+  expect "a: a build outside a .noindex folder fails" rejects all_inside_noindex "$clone/build/Build/Products/Release/Hulder.app"
+  zip="$clone/build/release/Hulder-$version.zip"
+  expect "a: writes Hulder-<version>.zip" test -f "$zip"
+  zip_entries="$(zipinfo -1 "$zip")"
+  expect "a: the zip holds no ._ AppleDouble entries" test -z "$(grep -E '(^|/)\._' <<<"$zip_entries" || true)"
 
-unpacked="$dir/unpacked"
-mkdir -p "$unpacked"
-ditto -x -k "$zip" "$unpacked"
-verify_status=0
-verify_output="$("$root/scripts/verify-app" --team "$team" "$unpacked/Hulder.app" "$version" 2>&1)" || verify_status=$?
-expect "a: the packaged app passes verify-app --team $team <version>" test "$verify_status" -eq 0
-if [[ "$verify_status" -ne 0 ]]; then echo "$verify_output" >&2; fi
+  unpacked="$dir/unpacked"
+  mkdir -p "$unpacked"
+  ditto -x -k "$zip" "$unpacked"
+  verify_status=0
+  verify_output="$("$root/scripts/verify-app" --team "$team" "$unpacked/Hulder.app" "$version" 2>&1)" || verify_status=$?
+  expect "a: the packaged app passes verify-app --team $team <version>" test "$verify_status" -eq 0
+  if [[ "$verify_status" -ne 0 ]]; then echo "$verify_output" >&2; fi
 
-expected_notes="$(printf '### Added\n\n- %s' "$fixture_entry")"
-expect "a: prints the changelog section it would commit" contains "$output" "Changelog section for $version:"$'\n'"$expected_notes"
-expect "a: the section holds only the fixture's text" lacks "$output" "Hulder v1: hide other apps"
+  expected_notes="$(printf '### Added\n\n- %s' "$fixture_entry")"
+  expect "a: prints the changelog section it would commit" contains "$output" "Changelog section for $version:"$'\n'"$expected_notes"
+  expect "a: the section holds only the fixture's text" lacks "$output" "Hulder v1: hide other apps"
 
-cask="$clone/build/release/hulder.rb"
-expect "a: renders the cask" test -f "$cask"
-expect "a: the cask has the version" grep -qxF "  version \"$version\"" "$cask"
-expect "a: the cask has the zip's checksum" grep -qxF "  sha256 \"$(sha_of "$zip")\"" "$cask"
-style_dir="$dir/style/Casks"
-mkdir -p "$style_dir"
-cp "$cask" "$style_dir/hulder.rb"
-style_status=0
-style_output="$(cd "$style_dir" && brew style "$style_dir/hulder.rb" 2>&1)" || style_status=$?
-expect "a: the cask passes brew style" test "$style_status" -eq 0
-if [[ "$style_status" -ne 0 ]]; then echo "$style_output" >&2; fi
+  cask="$clone/build/release/hulder.rb"
+  expect "a: renders the cask" test -f "$cask"
+  expect "a: the cask has the version" grep -qxF "  version \"$version\"" "$cask"
+  expect "a: the cask has the zip's checksum" grep -qxF "  sha256 \"$(sha_of "$zip")\"" "$cask"
+  style_dir="$dir/style/Casks"
+  mkdir -p "$style_dir"
+  cp "$cask" "$style_dir/hulder.rb"
+  style_status=0
+  style_output="$(cd "$style_dir" && brew style "$style_dir/hulder.rb" 2>&1)" || style_status=$?
+  expect "a: the cask passes brew style" test "$style_status" -eq 0
+  if [[ "$style_status" -ne 0 ]]; then echo "$style_output" >&2; fi
 
-expect "a: no new tag" test "$(git -C "$clone" tag)" == "$tags_before"
-expect "a: no new commit" test "$(git -C "$clone" log --all --format=%H)" == "$log_before"
-expect "a: no release branch locally" test -z "$(git -C "$clone" branch --list 'release/*')"
-expect "a: no release branch on origin" test -z "$(git --git-dir="$bare" for-each-ref 'refs/heads/release/*')"
-expect "a: ends on the dry run's last line" test "$(tail -1 <<<"$output")" == "Dry run: nothing committed, branched, pushed, merged, tagged or published."
-expect "a: origin is untouched" test "$(refs)" == "$refs_before"
-expect "a: CHANGELOG.md is untouched" test "$(sha_of "$clone/CHANGELOG.md")" == "$changelog_before"
-expect "a: the tree is clean" test -z "$(git -C "$clone" status --porcelain)"
-expect "a: gh is never asked to write" test -z "$(gh_writes)"
+  expect "a: no new tag" test "$(git -C "$clone" tag)" == "$tags_before"
+  expect "a: no new commit" test "$(git -C "$clone" log --all --format=%H)" == "$log_before"
+  expect "a: no release branch locally" test -z "$(git -C "$clone" branch --list 'release/*')"
+  expect "a: no release branch on origin" test -z "$(git --git-dir="$bare" for-each-ref 'refs/heads/release/*')"
+  expect "a: ends on the dry run's last line" test "$(tail -1 <<<"$output")" == "Dry run: nothing committed, branched, pushed, merged, tagged or published."
+  expect "a: origin is untouched" test "$(refs)" == "$refs_before"
+  expect "a: CHANGELOG.md is untouched" test "$(sha_of "$clone/CHANGELOG.md")" == "$changelog_before"
+  expect "a: the tree is clean" test -z "$(git -C "$clone" status --porcelain)"
+  expect "a: gh is never asked to write" test -z "$(gh_writes)"
+fi
 
 echo "== a2: a dry run without merge rights says so and goes on"
 new_scenario dry-scope --fast

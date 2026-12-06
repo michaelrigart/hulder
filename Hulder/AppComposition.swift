@@ -12,6 +12,7 @@ final class AppComposition {
     private let stateModel: StateModel
     private let menuBar: MenuBarModel
     private let layoutActions: LayoutActions
+    private let feed: LayoutFeed
     private let driver: ConcealmentDriver
     private let loginItem = LoginItem()
 
@@ -39,9 +40,6 @@ final class AppComposition {
     private var settingsFailuresRecorded = 0
     private var failuresLogged = 0
     private var loggedState: HulderState
-    private var orderTask: Task<Void, Never>?
-    private var orderGeneration = 0
-    private var inventory = InventoryMemory()
     private var grantRule = GrantRule()
 
     /// `load` is the result of `store.load()`, made in the start-up step off the main actor.
@@ -52,7 +50,9 @@ final class AppComposition {
         self.stateModel = stateModel
         loggedState = stateModel.state
         self.menuBar = menuBar
-        layoutActions = LayoutActions(state: stateModel, menuBar: menuBar, order: nil)
+        let layoutActions = LayoutActions(state: stateModel, menuBar: menuBar, order: nil)
+        self.layoutActions = layoutActions
+        feed = LayoutFeed(platform: platform, state: stateModel, menuBar: menuBar, actions: layoutActions)
         driver = ConcealmentDriver(
             controller: ConcealmentController(backend: platform.concealment, clock: ContinuousClock()),
             own: platform.ownAppID,
@@ -74,7 +74,7 @@ final class AppComposition {
     /// Ends the concealment, so every item shows again.
     func shutdown() async {
         subscriptions.forEach { $0.cancel() }
-        stopOrder()
+        feed.stop()
         await driver.releaseAll()
         await stateModel.flushSaves()
     }
@@ -118,7 +118,7 @@ final class AppComposition {
 
     private func followScans() async {
         for await pass in platform.scans() {
-            await scanned(pass)
+            await feed.scanned(pass)
         }
     }
 
@@ -165,7 +165,7 @@ final class AppComposition {
             menu tracking \(String(describing: capabilities.menuTracking), privacy: .public)
             """)
         menuBar.capabilities = capabilities
-        if layoutActions.reorderingChanged(capabilities.reordering) { platform.requestScan() }
+        feed.reorderingChanged(capabilities.reordering)
         applyRehide()
         gate.update(capabilities)
         if gate.showsOnboarding || gate.showsMoveNotice, !onboardingVisible {
@@ -176,21 +176,6 @@ final class AppComposition {
             presenter.close(.onboarding)
         }
         pushToDriver()
-        if capabilities.reordering == .available {
-            startOrderIfNeeded()
-        } else {
-            stopOrder()
-        }
-    }
-
-    private func scanned(_ pass: ScanPass) async {
-        let snapshot = inventory.apply(pass)
-        menuBar.divider = platform.ownItemKey(in: snapshot)
-        menuBar.inventory = snapshot
-        await layoutActions.recordSightings(
-            SightingRecorder.sightings(
-                in: snapshot, own: platform.ownAppID, known: Set(stateModel.state.layout.apps.keys)),
-            orderEntriesAvailable: pass.orderEntriesAvailable, at: Date())
     }
 
     private func revealChanged(_ state: RevealState) {
@@ -269,39 +254,6 @@ final class AppComposition {
         for record in menuBar.failures.suffix(new) {
             Log.app.notice("Failure: \(record.kind.rawValue, privacy: .public)")
         }
-    }
-
-    // MARK: - Order access
-
-    private func startOrderIfNeeded() {
-        guard orderTask == nil else { return }
-        orderGeneration += 1
-        let generation = orderGeneration
-        orderTask = Task {
-            guard let store = await platform.orderStore(), generation == orderGeneration else {
-                if generation == orderGeneration {
-                    orderTask = nil
-                    if layoutActions.orderControllerUnobtainable() { platform.requestScan() }
-                }
-                return
-            }
-            // A new app left unrecorded by a waiting pass is recorded by the next one, so ask for it.
-            if layoutActions.setOrderController(OrderController(store: store, clock: ContinuousClock())) {
-                platform.requestScan()
-            }
-            for await order in store.changes() {
-                guard generation == orderGeneration else { return }
-                menuBar.order = order
-            }
-        }
-    }
-
-    private func stopOrder() {
-        orderGeneration += 1
-        orderTask?.cancel()
-        orderTask = nil
-        layoutActions.removeOrderController()
-        menuBar.order = nil
     }
 
     // MARK: - Failures

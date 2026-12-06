@@ -4,9 +4,6 @@ import Testing
 
 @MainActor
 struct LayoutActionsTests {
-    private let noIcon = "Hulder's icon isn't on the menu bar."
-    private let unsavedIcon = "macOS hasn't saved where Hulder's icon is yet. ⌘-drag it once, then try again."
-    private let noReordering = "Reordering needs access to the menu bar order file."
     private let ownApp = AppID("com.michaelrigart.hulder")
 
     private func k(_ raw: String) -> ItemKey { ItemKey(raw: raw) }
@@ -125,7 +122,7 @@ struct LayoutActionsTests {
     @Test func dropWithinSectionWithoutReorderingIsUnavailable() async {
         let h = Harness(order: standard, sections: standardSections, withController: false)
 
-        #expect(await h.actions.drop(k("h2"), to: .hidden, before: k("h1")) == .unavailable(noReordering))
+        #expect(await h.actions.drop(k("h2"), to: .hidden, before: k("h1")) == .unavailable(LayoutActions.noReorderingText))
         #expect(h.layout.section(of: app("h2")) == .hidden)
     }
 
@@ -139,7 +136,7 @@ struct LayoutActionsTests {
     @Test func noDividerMakesReorderingUnavailable() async {
         let h = Harness(order: standard, sections: standardSections, withDivider: false)
 
-        #expect(await h.actions.move(.app(app("v1")), to: .hidden) == .unavailable(noIcon))
+        #expect(await h.actions.move(.app(app("v1")), to: .hidden) == .unavailable(LayoutActions.noDividerText))
 
         #expect(h.layout.section(of: app("v1")) == .hidden)
         #expect(await h.orderStore.log.isEmpty)
@@ -150,9 +147,9 @@ struct LayoutActionsTests {
         let h = Harness(order: ["h1", "v1", "v2"], sections: ["h1": .hidden, "v1": .visible, "v2": .visible])
         #expect(h.menuBar.divider == k("D"))
 
-        #expect(await h.actions.move(.app(app("v1")), to: .hidden) == .unavailable(unsavedIcon))
-        #expect(await h.actions.drop(k("v2"), to: .visible, before: k("v1")) == .unavailable(unsavedIcon))
-        #expect(await h.actions.tidy() == .unavailable(unsavedIcon))
+        #expect(await h.actions.move(.app(app("v1")), to: .hidden) == .unavailable(LayoutActions.unsavedDividerText))
+        #expect(await h.actions.drop(k("v2"), to: .visible, before: k("v1")) == .unavailable(LayoutActions.unsavedDividerText))
+        #expect(await h.actions.tidy() == .unavailable(LayoutActions.unsavedDividerText))
         await h.actions.recordSightings(sightings("v1"), orderEntriesAvailable: true, at: Self.date)
 
         #expect(await h.orderStore.log.isEmpty)
@@ -162,15 +159,15 @@ struct LayoutActionsTests {
     @Test func noDividerAtAllKeepsTheIconIsNotOnTheBarText() async {
         let h = Harness(order: standard, sections: standardSections, withDivider: false)
 
-        #expect(await h.actions.drop(k("v2"), to: .visible, before: k("v1")) == .unavailable(noIcon))
-        #expect(await h.actions.tidy() == .unavailable(noIcon))
+        #expect(await h.actions.drop(k("v2"), to: .visible, before: k("v1")) == .unavailable(LayoutActions.noDividerText))
+        #expect(await h.actions.tidy() == .unavailable(LayoutActions.noDividerText))
         #expect(await h.orderStore.log.isEmpty)
     }
 
     @Test func noDividerMakesADropWithinASectionUnavailable() async {
         let h = Harness(order: standard, sections: standardSections, withDivider: false)
 
-        #expect(await h.actions.drop(k("h2"), to: .hidden, before: k("h1")) == .unavailable(noIcon))
+        #expect(await h.actions.drop(k("h2"), to: .hidden, before: k("h1")) == .unavailable(LayoutActions.noDividerText))
         #expect(await h.orderStore.log.isEmpty)
     }
 
@@ -303,7 +300,7 @@ struct LayoutActionsTests {
     @Test func anUnavailableOrderStoreIsPassedOnWithoutAFailure() async {
         let h = Harness(order: standard, sections: standardSections, script: .init(readError: .noAccess))
 
-        #expect(await h.actions.move(.app(app("v1")), to: .hidden) == .unavailable("No access to the order file"))
+        #expect(await h.actions.move(.app(app("v1")), to: .hidden) == .unavailable(OrderController.noAccessText))
         #expect(h.menuBar.failures.isEmpty)
         #expect(h.layout.section(of: app("v1")) == .hidden)
     }
@@ -328,8 +325,8 @@ struct LayoutActionsTests {
         let noController = Harness(order: standard, sections: standardSections, withController: false)
         let noDivider = Harness(order: standard, sections: standardSections, withDivider: false)
 
-        #expect(await noController.actions.tidy() == .unavailable(noReordering))
-        #expect(await noDivider.actions.tidy() == .unavailable(noIcon))
+        #expect(await noController.actions.tidy() == .unavailable(LayoutActions.noReorderingText))
+        #expect(await noDivider.actions.tidy() == .unavailable(LayoutActions.noDividerText))
     }
 
     @Test func restoreOrderRestoresTheLatestBackup() async {
@@ -344,7 +341,7 @@ struct LayoutActionsTests {
     @Test func restoreOrderNeedsTheOrderController() async {
         let h = Harness(order: standard, sections: standardSections, withController: false)
 
-        #expect(await h.actions.restoreOrder() == .unavailable(noReordering))
+        #expect(await h.actions.restoreOrder() == .unavailable(LayoutActions.noReorderingText))
     }
 
     private static let date = Date(timeIntervalSince1970: 1_700_000_000)
@@ -471,7 +468,7 @@ struct LayoutActionsTests {
         #expect(await h.orderStore.log.filter { $0 == .backup }.count == 1)
     }
 
-    // Round 3: catches the start-up queue cleared by `stopOrder()` on a `.notChecked` update.
+    // Round 3: catches the start-up queue cleared by `LayoutFeed.stop()` on a `.notChecked` update.
     @Test func capabilityUpdatesBeforeTheFirstAnswerLoseNothing() async {
         let h = startUp()
         let apps = sightings("n", "m")
@@ -625,14 +622,6 @@ struct LayoutActionsTests {
 
     private let hulder = ItemOwner.app(AppID("com.michaelrigart.hulder"), name: "Hulder")
 
-    /// One pass of the chain `AppComposition.scanned` runs: the memory, the inventory, the sightings, the recording.
-    private func scan(_ pass: ScanPass, _ memory: inout InventoryMemory, _ h: Harness) async {
-        let snapshot = memory.apply(pass)
-        h.menuBar.inventory = snapshot
-        let found = SightingRecorder.sightings(in: snapshot, own: ownApp, known: Set(h.layout.apps.keys))
-        await h.actions.recordSightings(found, orderEntriesAvailable: pass.orderEntriesAvailable, at: Self.date)
-    }
-
     private func hiddenNewAppHarness(order: [String]) -> Harness {
         let h = Harness(
             order: order, sections: ["h": .hidden, "v": .visible],
@@ -664,19 +653,20 @@ struct LayoutActionsTests {
     @Test func aNewAppHiddenAfterAWaitingPassIsPlacedOnceTheOrderCanBeWritten() async {
         let h = hiddenNewAppHarness(order: ["h1", "D", "v1", "x::Alpha"])
         let x = owner("x")
-        var memory = InventoryMemory()
+        let feed = LayoutFeed(
+            platform: FakePlatform(), state: h.state, menuBar: h.menuBar, actions: h.actions, clock: h.clock)
 
-        await scan(barPass(drawn: [OwnerItems(owner: x, items: [item("x::Alpha", x, at: 90)])]), &memory, h)
+        await feed.scanned(barPass(drawn: [OwnerItems(owner: x, items: [item("x::Alpha", x, at: 90)])]))
         #expect(isUnrecorded(h, "x"))
 
         let hiddenPass = barPass(concealed: [OwnerItems(owner: x, items: [item("x::Alpha", x)])])
-        await scan(hiddenPass, &memory, h)
+        await feed.scanned(hiddenPass)
         #expect(isUnrecorded(h, "x"))
         #expect(h.menuBar.inventory.stale.contains("com.example.x"))
 
         h.actions.reorderingChanged(.available)
         h.actions.setOrderController(h.controller)
-        await scan(hiddenPass, &memory, h)
+        await feed.scanned(hiddenPass)
 
         #expect(h.layout.section(of: app("x")) == .hidden)
         #expect(await h.writes().map(\.target) == [ks("h1", "x::Alpha", "D", "v1")])
@@ -686,20 +676,21 @@ struct LayoutActionsTests {
     @Test func aNewAppDrawnBeforeTheOrderFileWasReadTakesTheFilesKeyWhenHidden() async {
         let h = hiddenNewAppHarness(order: ["h1", "D", "v1", "x::Alpha"])
         let x = owner("x")
-        var memory = InventoryMemory()
+        let feed = LayoutFeed(
+            platform: FakePlatform(), state: h.state, menuBar: h.menuBar, actions: h.actions, clock: h.clock)
 
-        await scan(barPass(drawn: [OwnerItems(owner: x, items: [item("x::Item-0", x, at: 90)])], entries: false), &memory, h)
+        await feed.scanned(barPass(drawn: [OwnerItems(owner: x, items: [item("x::Item-0", x, at: 90)])], entries: false))
         #expect(isUnrecorded(h, "x"))
 
         let hiddenPass = barPass(concealed: [OwnerItems(owner: x, items: [item("x::Alpha", x)])])
-        await scan(hiddenPass, &memory, h)
+        await feed.scanned(hiddenPass)
         #expect(isUnrecorded(h, "x"))
         #expect(h.menuBar.inventory.items.filter { $0.owner == x }.map(\.key.raw) == ["x::Alpha"])
         #expect(!h.menuBar.inventory.stale.contains("com.example.x"))
 
         h.actions.reorderingChanged(.available)
         h.actions.setOrderController(h.controller)
-        await scan(hiddenPass, &memory, h)
+        await feed.scanned(hiddenPass)
 
         #expect(await h.writes().map(\.target) == [ks("h1", "x::Alpha", "D", "v1")])
     }
@@ -708,29 +699,27 @@ struct LayoutActionsTests {
     @Test func aNewAppHiddenWithoutAnOrderEntryIsRecordedAndNothingMoves() async {
         let h = hiddenNewAppHarness(order: ["h1", "D", "v1"])
         let x = owner("x")
-        var memory = InventoryMemory()
+        let feed = LayoutFeed(
+            platform: FakePlatform(), state: h.state, menuBar: h.menuBar, actions: h.actions, clock: h.clock)
 
-        await scan(barPass(drawn: [OwnerItems(owner: x, items: [item("x::Item-0", x, at: 90)])]), &memory, h)
+        await feed.scanned(barPass(drawn: [OwnerItems(owner: x, items: [item("x::Item-0", x, at: 90)])]))
         #expect(isUnrecorded(h, "x"))
 
         let hiddenPass = barPass(concealed: [OwnerItems(owner: x, items: [])])
-        await scan(hiddenPass, &memory, h)
+        await feed.scanned(hiddenPass)
         #expect(isUnrecorded(h, "x"))
         #expect(h.menuBar.inventory.items.filter { $0.owner == x }.map(\.key.raw) == ["x::Item-0"])
         #expect(h.menuBar.inventory.stale.contains("com.example.x"))
 
         h.actions.reorderingChanged(.available)
         h.actions.setOrderController(h.controller)
-        await scan(hiddenPass, &memory, h)
+        await feed.scanned(hiddenPass)
 
         #expect(h.layout.section(of: app("x")) == .hidden)
         #expect(await h.writes().isEmpty)
     }
 
     // MARK: - Uncertain order keys
-
-    private let apart =
-        "Hulder can't tell this item apart from the others in macOS's saved order. ⌘-drag it on the menu bar instead."
 
     @Test func anAppWithAnUncertainKeyMovesToItsNewSectionWithoutAnOrderWrite() async {
         let h = Harness(order: standard, sections: standardSections, uncertain: ["v1"])
@@ -744,7 +733,7 @@ struct LayoutActionsTests {
     @Test func movingAnUncertainAppToItsOwnSectionIsRefusedWithoutAWrite() async {
         let h = Harness(order: standard, sections: standardSections, uncertain: ["v1"])
 
-        #expect(await h.actions.move(.app(app("v1")), to: .visible) == .unavailable(apart))
+        #expect(await h.actions.move(.app(app("v1")), to: .visible) == .unavailable(LayoutActions.uncertainKeyText))
 
         #expect(h.layout.section(of: app("v1")) == .visible)
         #expect(await h.orderStore.log.isEmpty)
@@ -767,7 +756,7 @@ struct LayoutActionsTests {
     @Test func droppingAnUncertainItemWithinItsSectionIsRefusedWithoutAWrite() async {
         let h = Harness(order: standard, sections: standardSections, uncertain: ["v2"])
 
-        #expect(await h.actions.drop(k("v2"), to: .visible, before: k("v1")) == .unavailable(apart))
+        #expect(await h.actions.drop(k("v2"), to: .visible, before: k("v1")) == .unavailable(LayoutActions.uncertainKeyText))
 
         #expect(h.layout.section(of: app("v2")) == .visible)
         #expect(await h.orderStore.log.isEmpty)
@@ -821,7 +810,7 @@ struct LayoutActionsTests {
         let h = Harness(
             order: ["h1", "v1", "D"], sections: ["v1": .visible, "h1": .hidden], uncertain: ["v1"])
 
-        #expect(await h.actions.tidy() == .unavailable(apart))
+        #expect(await h.actions.tidy() == .unavailable(LayoutActions.uncertainKeyText))
         #expect(await h.writes().isEmpty)
     }
 
@@ -845,7 +834,6 @@ struct LayoutActionsTests {
 
     // MARK: - Apple's items
 
-    private let pinnedText = "macOS keeps this item at the right end of the bar."
     private let wifi = SystemItemID(moduleName: "WiFi")
     private let clock = SystemItemID(moduleName: "Clock")
     private let systemUIServer = AppID("com.apple.systemuiserver")
@@ -946,16 +934,16 @@ struct LayoutActionsTests {
 
     @Test func aRefusedDropOfAnUnassignedAppleItemWithinItsRowRecordsNothing() async {
         let uncertain = appleHarness(uncertain: ["module:WiFi"])
-        #expect(await uncertain.actions.drop(k("module:WiFi"), to: .visible, before: k("v1")) == .unavailable(apart))
+        #expect(await uncertain.actions.drop(k("module:WiFi"), to: .visible, before: k("v1")) == .unavailable(LayoutActions.uncertainKeyText))
         #expect(uncertain.layout.section(of: wifi) == nil)
 
         let noController = appleHarness(withController: false)
         #expect(await noController.actions.drop(k("module:WiFi"), to: .visible, before: k("v1"))
-            == .unavailable(noReordering))
+            == .unavailable(LayoutActions.noReorderingText))
         #expect(noController.layout.section(of: wifi) == nil)
 
         let noDivider = appleHarness(withDivider: false)
-        #expect(await noDivider.actions.drop(k("module:WiFi"), to: .visible, before: k("v1")) == .unavailable(noIcon))
+        #expect(await noDivider.actions.drop(k("module:WiFi"), to: .visible, before: k("v1")) == .unavailable(LayoutActions.noDividerText))
         #expect(noDivider.layout.section(of: wifi) == nil)
     }
 
@@ -973,8 +961,8 @@ struct LayoutActionsTests {
     @Test func movingThePinnedClockWithinItsRowIsRefusedWithoutAWrite() async {
         let h = appleHarness()
 
-        #expect(await h.actions.drop(k("module:Clock"), to: .visible, before: k("v1")) == .unavailable(pinnedText))
-        #expect(await h.actions.drop(k("module:Clock"), to: .visible, before: nil) == .unavailable(pinnedText))
+        #expect(await h.actions.drop(k("module:Clock"), to: .visible, before: k("v1")) == .unavailable(LayoutActions.pinnedText))
+        #expect(await h.actions.drop(k("module:Clock"), to: .visible, before: nil) == .unavailable(LayoutActions.pinnedText))
 
         #expect(h.layout.section(of: clock) == nil)
         #expect(await h.orderStore.log.isEmpty)
@@ -984,7 +972,7 @@ struct LayoutActionsTests {
         #expect(LayoutOutcome.sectionChangedInPlace(.hidden, .pinned).notice == LayoutNotice(
             text: "Moved to Hidden. macOS keeps this item at the right end of the bar, so it stays where it is.",
             isProblem: false))
-        #expect(LayoutOutcome.unavailable(pinnedText).notice == LayoutNotice(text: pinnedText, isProblem: true))
+        #expect(LayoutOutcome.unavailable(LayoutActions.pinnedText).notice == LayoutNotice(text: LayoutActions.pinnedText, isProblem: true))
     }
 
     // Review focus 1: an Apple item the user hasn't assigned has no section for the planner.
