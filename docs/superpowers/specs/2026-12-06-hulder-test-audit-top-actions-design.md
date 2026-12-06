@@ -1,7 +1,7 @@
 # Acting on the test audit: the layout feed, the release suite in CI — design
 
 **Date:** 2026-12-06
-**Status:** In progress
+**Status:** Implemented ([PR #10](https://github.com/michaelrigart/hulder/pull/10))
 **Sign-off:** Michael, 2026-12-06, in this line's pane: "looks good, I follow your recommendations" (the spec at 1ffc16a, with the review record under "Decisions made without you" kept)
 **Size:** about 150 lines of non-test code: `LayoutFeed` in HulderCore (about 90, with its doc
 comments), `AppComposition.swift` (about 45 removed, 10 added), `.github/workflows/ci.yml` (about

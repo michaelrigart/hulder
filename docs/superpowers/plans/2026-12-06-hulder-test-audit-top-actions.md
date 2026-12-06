@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** In progress
+**Status:** Implemented ([PR #10](https://github.com/michaelrigart/hulder/pull/10)). Completed; do not run it again.
 
 **Goal:** The scan chain and the order-controller lifecycle move from `AppComposition` into a tested
 HulderCore type, `LayoutFeed`; the release dry-run suite runs in CI; two test cleanups.
@@ -104,7 +104,7 @@ sandbox with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Change 
     `emitChanges`, callable from the main actor without `await`) and
     `nonisolated var changeSubscriptions: Int` (how many `changes()` streams were made).
 
-- [ ] **Step 1: Write the fakes and the failing tests.** `LayoutFeedTests` is `@MainActor`, on a
+- [x] **Step 1: Write the fakes and the failing tests.** `LayoutFeedTests` is `@MainActor`, on a
   small harness: a `StateModel` over a `StateStore` in a fresh temporary folder (as
   `LayoutActionsTests.Harness` makes it, removed in `deinit`), `MenuBarModel()`,
   `LayoutActions(state:menuBar:order: nil)`, `ManualClock()`, a `FakeOrderStore` with
@@ -142,12 +142,12 @@ sandbox with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Change 
 
   Add a stub `LayoutFeed` with the Produces signatures and empty bodies so the tests compile.
 
-- [ ] **Step 2: Run them and see them fail.**
+- [x] **Step 2: Run them and see them fail.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path Packages/HulderCore --filter LayoutFeedTests`
   Expected: all 7 fail: nothing is set, opened or held. Tests 4, 5 and 6 end in an assertion that
   something does not happen; Step 5's revert checks are what prove those assertions.
 
-- [ ] **Step 3: Implement `LayoutFeed`.** It holds `InventoryMemory`, the order task and a
+- [x] **Step 3: Implement `LayoutFeed`.** It holds `InventoryMemory`, the order task and a
   generation counter. `scanned` is `AppComposition.scanned` (`Hulder/AppComposition.swift:186-194`)
   with `stateModel` → `state` and `layoutActions` → `actions`. `reorderingChanged` is
   `if actions.reorderingChanged(availability) { platform.requestScan() }`, then
@@ -160,10 +160,10 @@ sandbox with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Change 
     `/// reordering is available and closes it otherwise.`
   - `stop`: `/// Closes the order store; a store or an order that arrives later is ignored.`
 
-- [ ] **Step 4: Run them and see them pass.**
+- [x] **Step 4: Run them and see them pass.**
   Run: the command in Step 2. Expected: 7 of 7 pass.
 
-- [ ] **Step 5: Revert checks.** Remove each of these alone, run Step 2's command, see the named test
+- [x] **Step 5: Revert checks.** Remove each of these alone, run Step 2's command, see the named test
   fail, and restore it:
   - `menuBar.divider = platform.ownItemKey(in: snapshot)` → test 1;
   - the generation comparison in the `guard` after `orderStore()` → test 4;
@@ -172,11 +172,11 @@ sandbox with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`. Change 
   - the `guard orderTask == nil` at the top of `startIfNeeded` → test 7.
   Report each result.
 
-- [ ] **Step 6: Run the package's suite.**
+- [x] **Step 6: Run the package's suite.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path Packages/HulderCore`
   Expected: all pass.
 
-- [ ] **Step 7: Commit:** "Move the scan chain and the order lifecycle into a tested LayoutFeed".
+- [x] **Step 7: Commit:** "Move the scan chain and the order lifecycle into a tested LayoutFeed".
 
 ### Task 2: `AppComposition` forwards to `LayoutFeed`
 
@@ -192,13 +192,13 @@ Change only `Hulder/AppComposition.swift`.
 **Interfaces:**
 - Consumes: Task 1's `LayoutFeed` initialiser, `scanned(_:)`, `reorderingChanged(_:)`, `stop()`.
 
-- [ ] **Step 1: Forward.** A `private let feed: LayoutFeed`, made in `init` after `layoutActions`
+- [x] **Step 1: Forward.** A `private let feed: LayoutFeed`, made in `init` after `layoutActions`
   with the default clock. `followScans` calls `await feed.scanned(pass)`. In `capabilitiesChanged`,
   `feed.reorderingChanged(capabilities.reordering)` replaces line 168, and lines 179-183 go.
   `shutdown` calls `feed.stop()`. Remove `orderTask`, `orderGeneration`, `inventory`, `scanned`,
   `startOrderIfNeeded`, `stopOrder` and the `Order access` mark.
 
-- [ ] **Step 2: Check.**
+- [x] **Step 2: Check.**
   Run: `rg "orderGeneration|InventoryMemory|SightingRecorder" Hulder/` — expected: no output.
   Run: `mise exec -- xcodegen generate`, then
   `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Hulder.xcodeproj -scheme Hulder -configuration Debug -derivedDataPath build/dd.noindex -quiet build`
@@ -206,7 +206,7 @@ Change only `Hulder/AppComposition.swift`.
   Read `applyRehide`, `PermissionGate.update`, the onboarding branch and `pushToDriver`: none reads
   the order controller or `menuBar.order` (Review Focus 1). Report the result.
 
-- [ ] **Step 3: Commit:** "Forward scans and reordering changes to LayoutFeed".
+- [x] **Step 3: Commit:** "Forward scans and reordering changes to LayoutFeed".
 
 ### Task 3: Test cleanups in HulderCore and HulderPlatform27
 
@@ -224,7 +224,7 @@ are edited only for the revert checks and end exactly as they started (`git diff
 **Interfaces:**
 - Consumes: Task 1's `LayoutFeed`, `FakePlatform(stores:)`.
 
-- [ ] **Step 1: The hidden-new-app tests drive `LayoutFeed`.** The `scan` helper and its
+- [x] **Step 1: The hidden-new-app tests drive `LayoutFeed`.** The `scan` helper and its
   `InventoryMemory` variables go. Each of the three tests (`aNewAppHiddenAfterAWaitingPass…`,
   `aNewAppDrawnBeforeTheOrderFileWasRead…`, `aNewAppHiddenWithoutAnOrderEntry…`) makes
   `LayoutFeed(platform: FakePlatform(), state: h.state, menuBar: h.menuBar, actions: h.actions, clock: h.clock)`
@@ -232,7 +232,7 @@ are edited only for the revert checks and end exactly as they started (`git diff
   directly with `h.actions.reorderingChanged(.available)` and `h.actions.setOrderController(h.controller)`
   (spec decision 5). Every assertion stays as it is.
 
-- [ ] **Step 2: Constants for the copied texts.** `noIcon`, `unsavedIcon` and `noReordering`
+- [x] **Step 2: Constants for the copied texts.** `noIcon`, `unsavedIcon` and `noReordering`
   (lines 7-9) become `LayoutActions.noDividerText`, `.unsavedDividerText` and `.noReorderingText`;
   line 306's literal becomes `OrderController.noAccessText`; `apart` (732) becomes
   `LayoutActions.uncertainKeyText`; `pinnedText` (848) becomes `LayoutActions.pinnedText`. The
@@ -240,13 +240,13 @@ are edited only for the revert checks and end exactly as they started (`git diff
   Check: `rg -n '"(Hulder.s icon|macOS hasn.t saved|Reordering needs|No access to the order|Hulder can.t tell|macOS keeps this item)' Packages/HulderCore/Tests/HulderCoreTests/LayoutActionsTests.swift`
   prints nothing.
 
-- [ ] **Step 3: The smoke tests.** Delete the HulderPlatform27 `SmokeTests.swift`. Core's
+- [x] **Step 3: The smoke tests.** Delete the HulderPlatform27 `SmokeTests.swift`. Core's
   `bundleIdentifier` becomes `bundleIdentifierMatchesTheProject`: it reads `project.yml` four
   folders above `#filePath` (`Tests/HulderCoreTests/` → the repository root), takes the value of
   its one `PRODUCT_BUNDLE_IDENTIFIER:` line, and expects it to equal `HulderCore.bundleID`; a
   missing file or line fails the test (`#require`).
 
-- [ ] **Step 4: Run and revert-check.**
+- [x] **Step 4: Run and revert-check.**
   Run: `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test --package-path Packages/HulderCore`
   and the same with `--package-path Packages/HulderPlatform27`. Expected: all pass.
   Revert check: change `HulderCore.bundleID` to `com.michaelrigart.hulderx`, run the Core suite,
@@ -254,7 +254,7 @@ are edited only for the revert checks and end exactly as they started (`git diff
   `PRODUCT_BUNDLE_IDENTIFIER` line the same way, run, see it fail, and restore it with
   `git checkout project.yml`. Report both.
 
-- [ ] **Step 5: Commit:** "Drive the hidden-new-app tests through LayoutFeed and test against the
+- [x] **Step 5: Commit:** "Drive the hidden-new-app tests through LayoutFeed and test against the
   real texts and bundle identifier".
 
 ### Task 4: The release suite in CI
@@ -285,12 +285,12 @@ are edited only for the revert checks and end exactly as they started (`git diff
   Result, on `4ea94ce` (the code as on `main`): `471 of 471 cases passed`, `real 231.53` seconds;
   scenario a holds 22 of the cases.
 
-- [ ] **Step 1: The argument and the identity.** The suite accepts no argument or exactly
+- [x] **Step 1: The argument and the identity.** The suite accepts no argument or exactly
   `--skip-signed-build` (anything else: `usage: $0 [--skip-signed-build]`, exit 2). The
   `GIT_CONFIG_*` block adds `user.name` `Release Test` and `user.email`
   `release-test@example.invalid` (`GIT_CONFIG_COUNT=4`).
 
-- [ ] **Step 2: The throwaway identity.** After `$nosec`, in `$work/identity`: `openssl req -x509`
+- [x] **Step 2: The throwaway identity.** After `$nosec`, in `$work/identity`: `openssl req -x509`
   makes a key and a one-day self-signed certificate with subject
   `/CN=Apple Development: Release Test/OU=CX4MWR5579` (use `$team`); its SHA-1 is computed as
   `has_team_identity` computes it. A `security` stub there answers exactly
@@ -298,7 +298,7 @@ are edited only for the revert checks and end exactly as they started (`git diff
   `     1 valid identities found`, exactly `find-certificate -a -c Apple Development -p` with the PEM,
   and anything else with `security stub: unexpected call: <args>` on stderr and exit 99.
 
-- [ ] **Step 3: Scenario a alone keeps the real keychain and build.** `new_scenario <name> [--fast | --signed]`:
+- [x] **Step 3: Scenario a alone keeps the real keychain and build.** `new_scenario <name> [--fast | --signed]`:
   `--signed` (scenario a only) sets `PATH="$base_path"`; every other call sets
   `PATH="$fast_guard:$work/identity:$base_path"`; `--fast` keeps its other job, the `verify-app`
   stub. The guard says `xcodebuild guard: this scenario reached a real build`, and `run_release`
@@ -306,18 +306,18 @@ are edited only for the revert checks and end exactly as they started (`git diff
   calls `new_scenario dry --signed`. With `--skip-signed-build`, scenario a's block does not run and
   prints `== a: skipped (--skip-signed-build)`; its cases are unchanged otherwise.
 
-- [ ] **Step 4: A checkout without `main`.** In `new_scenario`, after the bare clone: when
+- [x] **Step 4: A checkout without `main`.** In `new_scenario`, after the bare clone: when
   `git -C "$root" rev-parse -q --verify refs/heads/main` fails, the bare gets `refs/heads/main` at
   the root's `HEAD` commit and `HEAD` as a symbolic ref to it; otherwise nothing changes.
 
-- [ ] **Step 5: Run the suite here.**
+- [x] **Step 5: Run the suite here.**
   Run: `bash -n scripts/tests/test-release-dry-run`, then Step 0's command.
   Expected: `471 of 471 cases passed`. Then with `--skip-signed-build`: `449 of 449 cases passed`
   (the baseline less scenario a's 22). A scenario the guard stops (none expected) moves to `--fast`
   with `$fast_build` if its assertions hold with the stub, as the four scenarios of the earlier
   port did; report each.
 
-- [ ] **Step 6: Run it from a checkout shaped as CI's.** No commit is needed: the suite copies the
+- [x] **Step 6: Run it from a checkout shaped as CI's.** No commit is needed: the suite copies the
   root's working tree into each scenario. Make the clone from the branch tip and put the working
   copy's suite in it:
   `git clone --quiet --depth 1 --branch test/audit-top-actions file://<checkout> <scratch>/ci-shape`,
@@ -334,13 +334,13 @@ are edited only for the revert checks and end exactly as they started (`git diff
   `FAIL b3: main ahead of origin/main: says why`. Leave the scratch clone for the controller to
   delete at the end of the run.
 
-- [ ] **Step 7: CI and AGENTS.md.** In `ci.yml`, after `Test the changelog tool`:
+- [x] **Step 7: CI and AGENTS.md.** In `ci.yml`, after `Test the changelog tool`:
   `- name: Test the release script` / `run: scripts/tests/test-release-dry-run --skip-signed-build`.
   In `AGENTS.md`, the `Script tests` line names `scripts/tests/test-release-dry-run [--skip-signed-build]`
   and says the flag skips the one scenario that builds and signs with the certificate, as CI does.
   Run: `mise exec -- actionlint .github/workflows/ci.yml` — expected: no output.
 
-- [ ] **Step 8: Commit,** naming Task 4's files only: the suite, "Run the release dry-run suite
+- [x] **Step 8: Commit,** naming Task 4's files only: the suite, "Run the release dry-run suite
   without the signing certificate"; then CI and AGENTS.md, "Run the release dry-run suite in CI".
 
 ## Final verification (on the last commit)
@@ -357,6 +357,34 @@ are edited only for the revert checks and end exactly as they started (`git diff
 Running the app itself means replacing the installed `/Applications/Hulder.app`, so it is a
 check by hand for the maintainer, in the final report and the pull request: install the Debug build, open the layout
 window, and see the order and Hulder's icon as the divider.
+
+## Results
+
+- **Task 1** (`fc54459`): the 7 `LayoutFeedTests` failed on the stub and pass implemented; HulderCore
+  423 of 423. Revert checks: the divider line fails test 1; the comparison after `orderStore()`
+  test 4; the failure branch's `if` test 6; the loop's `guard` test 5; `guard orderTask == nil`
+  test 7 (and test 6). Task review: approved, three low findings ruled without code in the pull
+  request.
+- **Task 2** (`46f845d`): `rg` finds nothing in `Hulder/`; the Debug build exits 0 with no warning
+  from `AppComposition.swift`. Review Focus 1: `applyRehide`, `PermissionGate.update`, the
+  onboarding branch and `pushToDriver` (with `ConcealmentDriver.update`) read neither the order
+  controller nor `menuBar.order`.
+- **Task 3** (`0f6391b`): HulderCore 423 of 423, HulderPlatform27 335 of 335; the copied-text `rg`
+  prints nothing. Changing `HulderCore.bundleID` and changing `project.yml`'s
+  `PRODUCT_BUNDLE_IDENTIFIER` each fail `bundleIdentifierMatchesTheProject`. `project.yml` is five
+  `deletingLastPathComponent()` calls from `#filePath`: Step 3's "four folders" counts from the
+  file's folder.
+- **Task 4** (`6e2ca54`, `4876e6a`, and `54b30a3` from its review): the full suite 471 of 471
+  (`real 241.70`, against the baseline's 231.53); `--skip-signed-build` 449 of 449; from a
+  CI-shaped clone, detached without `main` and with `main`, 449 of 449 each. Step 4's revert check:
+  `FAIL b3: main ahead of origin/main: says why`. The guard stopped no scenario. `actionlint`
+  prints nothing. The review's one finding (a silent exit when `openssl` cannot make the identity)
+  is fixed in `54b30a3`: the suite now prints `openssl`'s error and
+  `ABORT: could not make the throwaway signing identity`.
+- **Final verification on `54b30a3`:** HulderCore 423 of 423, HulderPlatform27 335 of 335, the
+  Python tests 9 of 9, the Debug build exit 0, the full release suite 471 of 471 (`real 289.73`,
+  run beside the other checks), and the two CI-shaped runs 449 of 449 each. Non-test code: 142
+  lines (+87 −55), within the spec's estimate. CI runs on the pull request.
 
 ## Decisions made without you
 
