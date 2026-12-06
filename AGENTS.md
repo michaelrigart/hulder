@@ -24,7 +24,8 @@ points at Xcode.
   (`ditto` merges into an existing bundle and would keep stale files)
 - Run: `open /Applications/Hulder.app`
 - Script tests: `/usr/bin/python3 -m unittest discover -s scripts/tests -p 'test_*.py'` (the
-  changelog tool), `scripts/tests/test-release-dry-run` and
+  changelog tool), `scripts/tests/test-release-dry-run [--skip-signed-build]` (the flag skips the
+  one scenario that builds and signs with the certificate, as CI does) and
   `scripts/tests/test-verify-app <Release Hulder.app> <Debug Hulder.app>`
 - Verify a built app: `scripts/verify-app [--team <ID>] <Hulder.app> [<version>]`. It fails on a
   bad signature, non-empty entitlements, `LSUIElement` not true, a wrong bundle identifier or

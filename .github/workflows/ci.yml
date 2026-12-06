@@ -23,6 +23,8 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_27.1.app
       - name: Test the changelog tool
         run: /usr/bin/python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+      - name: Test the release script
+        run: scripts/tests/test-release-dry-run --skip-signed-build
       - name: Test HulderCore
         run: swift test --package-path Packages/HulderCore
       - name: Test HulderPlatform27
