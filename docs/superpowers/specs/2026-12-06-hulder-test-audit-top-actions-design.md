@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-06
 **Status:** In progress
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-06, in this line's pane: "looks good, I follow your recommendations" (the spec at 1ffc16a, with the review record under "Decisions made without you" kept)
 **Size:** about 150 lines of non-test code: `LayoutFeed` in HulderCore (about 90, with its doc
 comments), `AppComposition.swift` (about 45 removed, 10 added), `.github/workflows/ci.yml` (about
 2). The estimate rests on the code it moves: `AppComposition.scanned`, `startOrderIfNeeded`,
