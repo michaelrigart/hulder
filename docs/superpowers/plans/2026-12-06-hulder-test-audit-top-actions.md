@@ -385,6 +385,12 @@ window, and see the order and Hulder's icon as the divider.
   Python tests 9 of 9, the Debug build exit 0, the full release suite 471 of 471 (`real 289.73`,
   run beside the other checks), and the two CI-shaped runs 449 of 449 each. Non-test code: 142
   lines (+87 −55), within the spec's estimate. CI runs on the pull request.
+- **The final review** (whole range, on `50df82d`) approved with three small findings, all given
+  code: two moved lifecycle lines had no test, so test 5 now checks that losing reordering removes
+  the controller (`tidy()` answers `noReorderingText`) and test 3 that a store which could not be
+  opened is tried again on the next availability; each fails when its line is removed (`96d6b15`).
+  Test 6 notes what catches its revert, and the spec's sign-off line no longer names the workflow
+  (`23dadcd`).
 
 ## Decisions made without you
 
