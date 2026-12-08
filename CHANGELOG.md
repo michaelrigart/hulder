@@ -7,6 +7,8 @@ whether it is compatible with the one before. Each section says what changed.
 
 ## [Unreleased]
 
+## [20261208-1130] - 2026-12-08
+
 ### Fixed
 
 - Hulder notices when you turn the Accessibility permission on or off while it runs, within about
@@ -27,5 +29,6 @@ whether it is compatible with the one before. Each section says what changed.
   Sound, Control Center, Siri and the Input menu. The clock and Control Center can be hidden, but
   macOS keeps them at the right end.
 
-[Unreleased]: https://github.com/michaelrigart/hulder/compare/20261103-1205...HEAD
+[Unreleased]: https://github.com/michaelrigart/hulder/compare/20261208-1130...HEAD
+[20261208-1130]: https://github.com/michaelrigart/hulder/compare/20261103-1205...20261208-1130
 [20261103-1205]: https://github.com/michaelrigart/hulder/releases/tag/20261103-1205
